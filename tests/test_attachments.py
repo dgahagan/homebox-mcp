@@ -54,6 +54,35 @@ def test_attach_ambiguous_item_does_not_fall_back_to_location(box, saw, tmp_path
     assert "ambiguous" in out["error"]
 
 
+def test_attach_link_stores_the_url_without_downloading_it(box, saw):
+    # the router mocks only the Homebox host, so a download would raise
+    url = "https://example.com/manuals/saw.pdf"
+    out = hb.attach_document("Saw", url, "Owner manual 3/4", as_link=True)
+    assert out == {"ok": True, "item": "Saw", "attached": "Owner manual 3/4",
+                   "type": "manual"}
+    assert box.body("POST", r"/entities/.*/attachments/external") == {
+        "source_type": "link", "external_id": url,
+        "title": "Owner manual 3/4", "attachment_type": "manual"}
+
+
+def test_attach_link_to_location(box, saw):
+    out = hb.attach_document("Garage", "https://example.com/plan", "Plan",
+                             doc_type="attachment", as_link=True)
+    assert out["item"] == "Garage"
+    garage = next(e for e in box.entities.values() if e["name"] == "Garage")
+    assert garage["attachments"][0]["type"] == "attachment"
+
+
+@pytest.mark.parametrize("source, primary, error", [
+    ("/tmp/manual.pdf", False, "as_link needs an http(s) URL"),
+    ("https://example.com/x.jpg", True, "a link can't be the primary image"),
+])
+def test_attach_link_refuses_bad_arguments(box, saw, source, primary, error):
+    out = hb.attach_document("Saw", source, "x", primary=primary, as_link=True)
+    assert error in out["error"]
+    assert not box.called("POST", r".*")
+
+
 def test_list_attachments(box, saw):
     att = box.add_attachment(saw, "Manual")
     assert hb.list_attachments("000-001") == [{
@@ -80,6 +109,13 @@ def test_get_attachment_to_file_path(box, saw, tmp_path):
     dest = tmp_path / "sub" / "m.pdf"
     hb.get_attachment("Saw", att["id"], str(dest))
     assert dest.read_bytes() == b"abc"
+
+
+def test_get_attachment_of_a_link_returns_its_url(box, saw, tmp_path):
+    url = "https://example.com/manuals/saw.pdf"
+    att = box.add_attachment(saw, "Manual", content=url.encode(), mime="link/url")
+    assert hb.get_attachment("Saw", att["id"], str(tmp_path)) == {"ok": True, "url": url}
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_get_attachment_unknown_id(box, saw, tmp_path):

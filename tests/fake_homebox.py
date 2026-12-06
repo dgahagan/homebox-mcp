@@ -176,6 +176,12 @@ class FakeHomebox:
         if m := re.fullmatch(r"/entities/([^/]+)/path", path):
             return ok(self._path(self.entities[m.group(1)]))
 
+        if m := re.fullmatch(r"/entities/([^/]+)/attachments/external", path):
+            e = self.entities[m.group(1)]
+            self.add_attachment(e, body["title"], content=body["external_id"].encode(),
+                                type=body["attachment_type"], mime="link/url")
+            return ok(e, 201)
+
         if m := re.fullmatch(r"/entities/([^/]+)/attachments", path):
             e = self.entities[m.group(1)]
             form = request.content.decode("latin-1")
@@ -189,6 +195,9 @@ class FakeHomebox:
         if m := re.fullmatch(r"/entities/([^/]+)/attachments/([^/]+)", path):
             e = self.entities[m.group(1)]
             att = next(a for a in e["attachments"] if a["id"] == m.group(2))
+            if method == "GET" and att["mimeType"] == "link/url":
+                url = self.files[(e["id"], att["id"])].decode()
+                return httpx.Response(302, headers={"location": url})
             if method == "GET":
                 return httpx.Response(200, content=self.files[(e["id"], att["id"])],
                                       headers={"content-type": att["mimeType"]})

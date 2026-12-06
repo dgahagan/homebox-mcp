@@ -898,6 +898,7 @@ def attach_document(
     title: str,
     doc_type: str = "manual",
     primary: bool = False,
+    as_link: bool = False,
 ) -> dict:
     """Attach a document to an item OR a location. `source` is a local file path
     or an http(s) URL (downloaded then uploaded). `doc_type` is e.g. manual,
@@ -905,7 +906,14 @@ def attach_document(
     for an item, or a location name/path (tried as a fallback if no item
     matches). Set `primary=True` to make a photo the entity's primary image —
     e.g. a "this is the spot" wayfinding photo on a shelf/tote location
-    (doc_type="photo")."""
+    (doc_type="photo"). Set `as_link=True` to store an http(s) `source` as a
+    link instead: nothing is downloaded, and opening it in Homebox goes to the
+    URL. A link can't be primary."""
+    if as_link:
+        if not source.startswith(("http://", "https://")):
+            return {"error": f"as_link needs an http(s) URL, got: {source}"}
+        if primary:
+            return {"error": "a link can't be the primary image"}
     e, item_err = _resolve_exact(identifier)
     if e:
         iid, name = e["id"], e.get("name")
@@ -916,6 +924,14 @@ def attach_document(
         if not loc:
             return {"error": f"no item or location exactly matched '{identifier}'"}
         iid, name = loc["id"], identifier
+
+    if as_link:
+        # Homebox stores a link's title as given: no '/' basename to dodge here
+        _post(f"/entities/{iid}/attachments/external", {
+            "source_type": "link", "external_id": source,
+            "title": title, "attachment_type": doc_type,
+        })
+        return {"ok": True, "item": name, "attached": title, "type": doc_type}
 
     try:
         filename, content, ctype = _load_source(source)
@@ -973,7 +989,7 @@ def get_attachment(identifier: str, attachment_id: str, save_to: str) -> dict:
     """Download one attachment (see list_attachments for ids) to a local path,
     so its content — e.g. an attached manual or receipt — can be read.
     `save_to` is a directory (keeps a name based on the title) or a full file
-    path."""
+    path. A link attachment returns its `url` instead; nothing is saved."""
     e = _resolve_any(identifier)
     if not e:
         raise ToolError(f"no item or location found matching '{identifier}'")
@@ -982,6 +998,9 @@ def get_attachment(identifier: str, attachment_id: str, save_to: str) -> dict:
         return {"error": f"no attachment with id '{attachment_id}' on "
                          f"'{e.get('name')}' (see list_attachments)"}
     r = _client.get(f"/entities/{e['id']}/attachments/{attachment_id}")
+    if a.get("mimeType") == "link/url" and r.is_redirect:
+        # a link attachment has no file: Homebox answers with a redirect to it
+        return {"ok": True, "url": r.headers["location"]}
     r.raise_for_status()
     dest = Path(save_to).expanduser()
     if dest.is_dir():
