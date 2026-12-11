@@ -1,10 +1,10 @@
 name: Dependabot auto-merge
 
-# pull_request_target, not pull_request: Dependabot-triggered pull_request runs
-# get a read-only GITHUB_TOKEN, and enabling auto-merge needs write access.
-# pull_request_target is safe here only because no step checks out or runs
-# code from the PR. Keep it that way.
-on: pull_request_target
+# pull_request, not pull_request_target: GitHub blocks pull_request_target on
+# public repositories by default (enforced December 2026). A Dependabot run
+# gets a read-only token by default; the permissions key below raises it.
+# Fork PRs stay read-only whatever that key says.
+on: pull_request
 
 permissions:
   contents: write
@@ -14,10 +14,13 @@ jobs:
   automerge:
     # Check the PR author, not github.actor: actor is whoever caused the latest
     # event, which is not always the bot. The same-repo check is defence in
-    # depth, since pull_request_target also fires for fork PRs.
+    # depth. The branch check is a security boundary: a pull_request run uses
+    # the workflow file from the PR, so without it a Dependabot bump of
+    # fetch-metadata would run the new code with a write token before review.
     if: >-
       github.event.pull_request.user.login == 'dependabot[bot]' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'dependabot/uv/')
     runs-on: ubuntu-latest
     steps:
       - name: Fetch Dependabot metadata

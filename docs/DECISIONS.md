@@ -7,6 +7,46 @@ Both are archived: everything in them has shipped.
 
 ---
 
+## 2026-12-10 — Dependabot auto-merge runs on `pull_request`
+
+### Why
+
+GitHub now blocks `pull_request_target` on public repositories by default,
+with enforcement from 2026-12-02. From 2026-12-06 every run of
+`dependabot-auto-merge.yml` ended in `startup_failure`, so no Dependabot PR
+could be armed for auto-merge.
+
+### What changed
+
+- The workflow runs on `pull_request`.
+- The job runs only for branches that start with `dependabot/uv/`.
+
+### Why not an Actions policy that allows `pull_request_target`
+
+A policy scoped to this one file would also work. It is a repository setting
+that the code does not show, and it keeps an event GitHub is steering public
+repositories away from. GitHub's own Dependabot auto-merge example uses
+`pull_request`.
+
+### Correction to the original auto-merge entry
+
+That entry says Dependabot `pull_request` runs get a read-only token, which
+cannot enable auto-merge. Read-only is only the default. The workflow's
+`permissions` key raises it, and the workflow already had that key.
+
+### Why the branch check
+
+`pull_request_target` took the workflow file from `main`. `pull_request` takes
+it from the PR. A Dependabot bump of `fetch-metadata` edits this file, so the
+new version would run with a write token before anyone reviewed it. The job
+never acted on `github-actions` PRs, so skipping them loses nothing.
+
+### Not verified yet
+
+Only a Dependabot `uv` PR can exercise this job. The next one is the test.
+
+---
+
 ## 2026-11-10 — Archived items: reachable by name, counted on delete
 
 ### Why
