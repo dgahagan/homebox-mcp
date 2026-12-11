@@ -6,6 +6,16 @@ versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `attach_document(as_link=True)` stores an http(s) URL as a link
+  attachment, the way Homebox's "add link" does, instead of downloading the
+  file and uploading a copy. Opening the attachment in Homebox goes to the
+  URL. A link can't be the primary image.
+
+### Fixed
+- `get_attachment` returns a link attachment's `url`. It failed with
+  "Homebox API error 302", because Homebox answers a link with a redirect.
+
 ## [1.5.1] - 2026-11-10
 
 ### Fixed
