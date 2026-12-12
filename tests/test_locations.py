@@ -54,3 +54,70 @@ def test_find_location_unknown(router, good_status):
     match, err = hb._find_location("Basement")
     assert match is None
     assert "no location named" in err
+
+
+# Names may themselves contain "/" (e.g. "A / B"). Refs are split on "/", so
+# matching compares tree names split the same way, anchored at a name boundary.
+SLASH_TREE = [
+    {"id": "g", "name": "Garage",
+     "children": [{"id": "qr", "name": "Q / R",
+                   "children": [{"id": "qrs", "name": "Top Shelf", "children": []}]}]},
+    {"id": "ab", "name": "A / B",
+     "children": [{"id": "abs", "name": "Shelf", "children": []}]},
+]
+
+
+def test_find_location_name_containing_slash(router, good_status):
+    _tree(router, SLASH_TREE)
+    import homebox_mcp as hb
+    for ref in ("A / B", "a/b"):
+        match, err = hb._find_location(ref)
+        assert err is None, ref
+        assert match["id"] == "ab"
+        assert match["path"] == "A / B"
+
+
+def test_find_location_nested_name_containing_slash(router, good_status):
+    _tree(router, SLASH_TREE)
+    import homebox_mcp as hb
+    for ref in ("Garage/Q / R", "Q / R"):
+        match, err = hb._find_location(ref)
+        assert err is None, ref
+        assert match["id"] == "qr"
+        assert match["path"] == "Garage/Q / R"
+
+
+def test_find_location_path_through_slash_name(router, good_status):
+    _tree(router, SLASH_TREE)
+    import homebox_mcp as hb
+    match, err = hb._find_location("Garage/Q / R/Top Shelf")
+    assert err is None
+    assert match["id"] == "qrs"
+    match, err = hb._find_location("A / B/Shelf")
+    assert err is None
+    assert match["id"] == "abs"
+
+
+def test_find_location_slash_name_fragment_does_not_match(router, good_status):
+    _tree(router, SLASH_TREE)
+    import homebox_mcp as hb
+    for ref in ("R", "B", "R/Top Shelf"):
+        match, err = hb._find_location(ref)
+        assert match is None, ref
+        assert "no location named" in err
+
+
+def test_find_location_slash_name_vs_nested_path_is_ambiguous(router, good_status):
+    # "A / B" at the top level and "B" inside "A" both match "A/B".
+    _tree(router, [
+        {"id": "ab", "name": "A / B", "children": []},
+        {"id": "a", "name": "A",
+         "children": [{"id": "b", "name": "B", "children": []}]},
+    ])
+    import homebox_mcp as hb
+    for ref in ("A/B", "A / B"):
+        match, err = hb._find_location(ref)
+        assert match is None, ref
+        assert "ambiguous — 2 locations match" in err
+        assert "A / B" in err
+        assert "A/B" in err
