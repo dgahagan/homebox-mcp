@@ -145,7 +145,7 @@ rather than mutating the wrong item. An assetId must be in the full
 
 | Tool | Purpose |
 |------|---------|
-| `create_item(name, location?, quantity=1, manufacturer?, model?, serial?, purchase_price?, purchase_date?, purchase_from?, warranty_expires?, notes?, fields?, tags?)` | Create and enrich an item in one call. `fields` is a dict typed by JSON value (string→text, number→number [integer-coerced], bool→boolean); `tags` must already exist. `location` resolves as in `move_item`: a location name or path, or a container item (name, path or assetId). Returns the new assetId. |
+| `create_item(name, location?, quantity=1, manufacturer?, model?, serial?, purchase_price?, purchase_date?, purchase_from?, warranty_expires?, notes?, fields?, tags?)` | Create and enrich an item in one call. `fields` is a dict stored as text (a number or bool is stringified; see `set_fields` for a real typed field); `tags` must already exist. `location` resolves as in `move_item`: a location name or path, or a container item (name, path or assetId). Returns the new assetId. |
 | `import_csv(csv_text)` | Bulk-create items and locations from a Homebox CSV in one multipart request. `HB.location` **auto-creates** the path hierarchy; recognizes `HB.name`, `HB.tags`, `HB.quantity`, `HB.serial_number`, `HB.model_number`, `HB.manufacturer`, `HB.notes`, `HB.purchase_*`, `HB.warranty_expires`, `HB.field.<name>`. |
 | `create_location(name, parent?, description?)` | Create a location (tote/bin/shelf) to bootstrap a new storage spot; `description` doubles as a contents manifest. |
 | `barcode_lookup(code)` | UPC/EAN → name/manufacturer/model (optional, for boxed goods). |
@@ -163,10 +163,10 @@ touch (a full-body PUT that echoes the rest of the item back — see
 | `move_item(identifier, location)` | Move an item into a location or into another item (e.g. a lens into `Camera Bag`). The destination is a location name or path, as before; only if no location matches is it looked up as an item by exact name or path (e.g. `Office/Camera Bag`), or give the item's assetId. A name matching more than one is refused, and so is a location as the item to move — use `set_location` (partial PATCH — nothing else changes). |
 | `set_warranty(identifier, expires?, lifetime?, details?)` | Set warranty end date, lifetime flag, and terms summary. |
 | `set_identity(identifier, manufacturer?, model_number?, serial_number?)` | Set manufacturer / model / serial (e.g. after a nameplate photo reveals them). |
-| `set_fields(identifier, fields)` | Create or overwrite custom fields (upsert; typed by JSON value type). |
+| `set_fields(identifier, fields, typed=False)` | Create or overwrite custom fields (upsert). Stored as text by default; `typed=True` stores real number/boolean fields instead (blank/uneditable in the Homebox web UI). |
 | `set_tags(identifier, tags, mode="add")` | Add / remove / replace tags on an item; unknown tag names are auto-created (partial PATCH). |
 | `set_tag(name, new_name?, description?, color?, icon?, parent?, clear_parent=False)` | Edit **a tag's own** metadata (rename, color, icon, parent tag for grouping) — not what's tagged on an item. Creates the tag if new. |
-| `set_location(location, new_name?, parent?, clear_parent?, description?, notes?, tags?, tags_mode?, entity_type?, asset_id?, fields?)` | General location editor: rename, move (or `clear_parent` to root), tags, notes, entity type, assetId, custom fields. |
+| `set_location(location, new_name?, parent?, clear_parent?, description?, notes?, tags?, tags_mode?, entity_type?, asset_id?, fields?)` | General location editor: rename, move (or `clear_parent` to root), tags, notes, entity type, assetId, custom fields (stored as text; see `set_fields`). |
 | `mark_sold(identifier, sold_price?, sold_to?, sold_date?, sold_notes?, clear=False)` | Record a sale (price/buyer/date/notes) or `clear=True` to un-sell; pair with `set_item(archived=True)` to retire the item. |
 
 ### Maintenance log
@@ -256,14 +256,24 @@ exposes. These are hard-won behaviors of the 0.26 entities API:
 - **Attachment titles are basenamed on `/`.** Homebox treats a title as
   path-like, so "front 3/4 view" silently stores as "4 view". The server
   sanitizes `/`→`-` in attach titles.
+- **The Homebox web UI only shows and edits a custom field's text value.**
+  A field saved as a real `numberValue`/`booleanValue` round-trips through
+  the API but shows blank on the item page and can't be edited there. So
+  `create_item`, `set_item`, `set_location`, and `set_fields` store `fields`
+  values as text by default (a number is stringified, a bool becomes
+  `"true"`/`"false"`). Pass `set_fields(..., typed=True)` for a real
+  number/boolean field, accepting that it stays blank/uneditable in the web
+  UI.
 - **Number custom fields are integer-typed.** A float `numberValue` (e.g.
   `17000.0`, which the MCP SDK produces from a `float`-typed arg) makes the API
   **500 "Unknown Error"**. The server coerces number values to `int`; pass whole
-  numbers.
+  numbers. (Only relevant with `set_fields(..., typed=True)` — see above.)
 - **Custom-field values are type-keyed** (`textValue` / `numberValue` /
-  `booleanValue`). The server rebuilds each field by its declared type —
-  coercing everything to `textValue` (an earlier bug) silently wiped
-  numeric/boolean fields on any PUT.
+  `booleanValue`). The server rebuilds each *existing* field by its declared
+  type — coercing everything to `textValue` on every PUT (an earlier bug)
+  silently wiped numeric/boolean fields that were already typed. Only a
+  field's own new value picks text by default; an existing typed field
+  survives an unrelated edit unchanged.
 - **Pagination.** Entity listings over one page (200) were silently truncated;
   the server pages through to the reported `total`, so search, dedupe, and
   warranty sweeps stay correct on large inventories.

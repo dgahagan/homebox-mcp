@@ -290,6 +290,14 @@ def _make_field(name: str, value: Any, type: str = "text") -> dict:
     elif type == "boolean":
         entry["booleanValue"] = value
     else:
+        # A text field's value must be a string. Stringify a bool/int/float
+        # that reached here (the default, untyped write path below hands
+        # every value to the "text" branch); leave an existing string or
+        # None (an absent preserved value) alone.
+        if isinstance(value, bool):
+            value = "true" if value else "false"
+        elif value is not None and not isinstance(value, str):
+            value = str(value)
         entry["textValue"] = value
     return entry
 
@@ -832,9 +840,11 @@ def create_item(
     name or /-separated path (must exist; use list_locations), or a container
     item, e.g. 'Camera Bag', 'Office/Camera Bag' or its assetId ('000-012').
     A location wins over an item with the same name. `tags` are tag names (must already exist; use list_tags).
-    `fields` maps custom-field name -> value; each value's JSON type picks the
-    field type (string -> text, number -> number [integer-coerced],
-    true/false -> boolean). Returns the new assetId and id.
+    `fields` maps custom-field name -> value, stored as text (a number or
+    boolean is stringified) — Homebox's web UI only shows and edits a custom
+    field's text value, so a real number/boolean field looks blank there and
+    can't be edited. Use set_fields(identifier, fields, typed=True)
+    afterward for a real number/boolean field. Returns the new assetId and id.
     """
     parent_id = None
     if location:
@@ -854,8 +864,7 @@ def create_item(
             if tid:
                 tag_ids.append(tid)
 
-    field_entries = [_make_field(k, v, _field_type(v))
-                     for k, v in (fields or {}).items() if v is not None]
+    field_entries = [_make_field(k, v) for k, v in (fields or {}).items() if v is not None]
 
     body: dict = {"id": iid, "name": name, "quantity": quantity}
     if parent_id:
@@ -1153,8 +1162,8 @@ def set_location(
 ) -> dict:
     """Edit a LOCATION's metadata (find it by current name or /-path): rename,
     `description` (e.g. a contents manifest), notes, tags, custom fields
-    (values typed by JSON type). Only the args you pass change; other fields
-    are preserved. `parent` moves it under another location; `clear_parent=True`
+    (values stored as text — see set_fields). Only the args you pass change;
+    other fields are preserved. `parent` moves it under another location; `clear_parent=True`
     moves it to the root. `entity_type` (e.g. "Item") converts a mis-created
     entity — rare. `asset_id` overrides the auto-assigned assetId."""
     m, err = _find_location(location)
@@ -1207,7 +1216,7 @@ def set_location(
 
     if fields:
         for fname, fval in fields.items():
-            _upsert_field(body, fname, fval, _field_type(fval))
+            _upsert_field(body, fname, fval)
 
     _put(f"/entities/{loc_id}", body)
     after = _get(f"/entities/{loc_id}")
@@ -1299,21 +1308,27 @@ def set_warranty(
 
 @mcp.tool(annotations=_IDEMPOTENT)
 @_tool_errors
-def set_fields(identifier: str, fields: dict) -> dict:
+def set_fields(identifier: str, fields: dict, typed: bool = False) -> dict:
     """Create or update custom fields on an existing item (assetId / alias
     field / exact name).
 
-    `fields` maps custom-field name -> value; each value's JSON type picks the
-    field type (string -> text, number -> number [integer-coerced — the API
-    500s on float number values], true/false -> boolean). Upsert semantics:
-    named fields are created or overwritten; other fields are preserved."""
+    By default every value in `fields` is stored as text (a number is
+    stringified, a bool becomes "true"/"false") — Homebox's web UI only
+    shows and edits a custom field's text value, so a real number/boolean
+    field looks blank on the item page and can't be edited there, even
+    though it round-trips through the API. Pass `typed=True` to store real
+    typed fields instead: each value's JSON type picks the field type
+    (string -> text, number -> number [integer-coerced — the API 500s on
+    float number values], true/false -> boolean); those stay blank and
+    uneditable in the web UI. Upsert semantics: named fields are created or
+    overwritten; other fields are preserved."""
     full, err = _resolve_exact(identifier)
     if err:
         return {"error": err}
     body = _preserve_item_body(full)
     for fname, fval in (fields or {}).items():
         if fval is not None:
-            _upsert_field(body, fname, fval, _field_type(fval))
+            _upsert_field(body, fname, fval, _field_type(fval) if typed else "text")
     _put(f"/entities/{full['id']}", body)
     after = _get(f"/entities/{full['id']}")
     return {
@@ -1479,7 +1494,7 @@ def set_item(
     Only the args you pass are changed. Quantity-only changes go via a partial
     PATCH; anything else uses a full-body PUT that preserves the rest of the
     item (the 0.26 PUT-clears gotcha). `fields` maps custom-field name ->
-    value, typed by JSON type (see set_fields). To move an item use move_item;
+    value, stored as text (see set_fields). To move an item use move_item;
     for warranty/identity/tags see set_warranty/set_identity/set_tags."""
     full, err = _resolve_exact(identifier)
     if err:
@@ -1512,7 +1527,7 @@ def set_item(
             body["archived"] = archived
         for fname, fval in (fields or {}).items():
             if fval is not None:
-                _upsert_field(body, fname, fval, _field_type(fval))
+                _upsert_field(body, fname, fval)
         _put(f"/entities/{iid}", body)
     after = _get(f"/entities/{iid}")
     return {

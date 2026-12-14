@@ -84,9 +84,28 @@ def test_set_identity_changes_only_identity(box, drill):
 
 
 # -- set_fields -----------------------------------------------------------
-def test_set_fields_upserts_and_types_values(box, drill):
+def test_set_fields_upserts_as_text_by_default(box, drill):
+    # Homebox's web UI only shows/edits a custom field's text value, so a
+    # number/bool value is stringified rather than stored as a real
+    # numberValue/booleanValue (which would look blank there).
     out = hb.set_fields("Drill", {"volts": 20, "chuck": "1/2 in", "kit": False,
                                   "torque": 54.0, "skipped": None})
+    assert out["fields"] == {"item_id": "drill-makita", "volts": "20",
+                             "cordless": True, "chuck": "1/2 in", "kit": "false",
+                             "torque": "54.0"}
+    sent = {f["name"]: f for f in box.body("PUT", r"/entities/.*")["fields"]}
+    assert sent["chuck"] == {"name": "chuck", "type": "text", "textValue": "1/2 in"}
+    assert sent["kit"] == {"name": "kit", "type": "text", "textValue": "false"}
+    assert sent["volts"] == {"name": "volts", "type": "text", "textValue": "20"}
+    assert "skipped" not in sent
+    assert drill["warrantyDetails"] == "3 year"
+    # an untouched typed field (not named in `fields`) keeps its real type
+    assert sent["cordless"] == {"name": "cordless", "type": "boolean", "booleanValue": True}
+
+
+def test_set_fields_typed_true_stores_real_types(box, drill):
+    out = hb.set_fields("Drill", {"volts": 20, "chuck": "1/2 in", "kit": False,
+                                  "torque": 54.0, "skipped": None}, typed=True)
     assert out["fields"] == {"item_id": "drill-makita", "volts": 20,
                              "cordless": True, "chuck": "1/2 in", "kit": False,
                              "torque": 54}
@@ -114,7 +133,11 @@ def test_set_item_edits_and_preserves_the_rest(box, drill):
                       fields={"volts": 20})
     assert out["name"] == "Drill/Driver"
     assert out["archived"] is True
-    assert out["fields"]["volts"] == 20
+    # fields= is stored as text by default (see set_fields), so a number
+    # value reads back as a string.
+    assert out["fields"]["volts"] == "20"
+    # a field set_item didn't touch keeps its own declared type
+    assert out["fields"]["cordless"] is True
     assert drill["purchaseDate"] == "2025-03-04T00:00:00Z"
     assert drill["warrantyDetails"] == "3 year"
     assert drill["soldTo"] == "Nobody"

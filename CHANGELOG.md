@@ -13,6 +13,15 @@ versioning: [SemVer](https://semver.org/).
   URL. A link can't be the primary image.
 
 ### Fixed
+- `create_item`, `set_item`, `set_location`, and `set_fields` now store
+  `fields` values as text by default (a number or boolean is stringified).
+  Homebox's web UI only shows and edits a custom field's text value, so a
+  field written as a real number or boolean round-tripped through the API
+  but showed blank on the item page and couldn't be edited there. This
+  changes the default: a field written with a number/bool value now reads
+  back as a string. `set_fields(identifier, fields, typed=True)` keeps the
+  old typed-by-JSON behavior for anyone who wants a real number/boolean
+  field (and accepts it staying blank/uneditable in the web UI).
 - `get_attachment` returns a link attachment's `url`. It failed with
   "Homebox API error 302", because Homebox answers a link with a redirect.
 
