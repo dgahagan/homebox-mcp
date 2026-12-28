@@ -245,3 +245,33 @@ def test_move_refuses_a_location(router, good_status):
     assert "is a location" in result["error"]
     assert "set_location" in result["error"]
     assert not wall.called
+
+
+def test_move_to_location_with_slash_in_name(router, good_status):
+    tree = TREE + [{"id": "ab", "name": "A / B", "children": []}]
+    patches, _, _ = _inventory(router, {
+        "saw": ("Saw", ["Office", "Saw"]),
+    }, tree=tree)
+    import homebox_mcp as hb
+    assert hb.move_item("Saw", "A / B")["ok"] is True
+    assert _parent(patches["saw"]) == "ab"
+
+
+def test_move_into_item_with_slash_in_name(router, good_status):
+    patches, _, _ = _inventory(router, {
+        "bag": ("Bag / Case", ["Office", "Bag / Case"]),
+        "saw": ("Saw", ["Office", "Saw"]),
+    })
+    import homebox_mcp as hb
+    assert hb.move_item("Saw", "Bag / Case")["ok"] is True
+    assert _parent(patches["saw"]) == "bag"
+
+
+def test_move_into_item_by_path_with_slash_in_name(router, good_status):
+    patches, _, _ = _inventory(router, {
+        "bag": ("Bag / Case", ["Office", "Bag / Case"]),
+        "saw": ("Saw", ["Car", "Saw"]),
+    })
+    import homebox_mcp as hb
+    assert hb.move_item("Saw", "Office/Bag / Case")["ok"] is True
+    assert _parent(patches["saw"]) == "bag"

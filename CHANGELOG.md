@@ -13,6 +13,12 @@ versioning: [SemVer](https://semver.org/).
   URL. A link can't be the primary image.
 
 ### Fixed
+- A location or container item whose name contains "/" (e.g. `A / B`) can
+  be found by name or path. `create_item`, `move_item` and
+  `location_contents` failed with "no location named …", because the ref was
+  split on "/" but tree names were not. Matching starts at a name boundary,
+  so `B` alone doesn't match `A / B`; when `A / B` and `B` inside `A` both
+  match `A/B`, the result is the usual "ambiguous" error (#36).
 - `get_attachment` returns a link attachment's `url`. It failed with
   "Homebox API error 302", because Homebox answers a link with a redirect.
 

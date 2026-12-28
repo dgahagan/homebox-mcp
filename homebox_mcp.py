@@ -769,8 +769,21 @@ def _path_segments(ref: str) -> list[str]:
 
 
 def _path_matches(path: list[str], want: list[str]) -> bool:
-    """True if `path` ends with the segments `want` (case-insensitive)."""
-    return [s.lower() for s in path[-len(want):]] == [s.lower() for s in want]
+    """True if `path` ends with the segments `want` (case-insensitive).
+
+    A name may itself contain '/' (e.g. 'Heat Pump / Airing Cupboard'), and
+    `want` came from splitting the ref on '/', so compare the trailing names
+    split the same way. The match must start at a name boundary: 'Airing
+    Cupboard' alone does not match 'Heat Pump / Airing Cupboard'.
+    """
+    want_l = [s.lower() for s in want]
+    for k in range(1, len(path) + 1):
+        tail = [s.lower() for n in path[-k:] for s in _path_segments(n)]
+        if tail == want_l:
+            return True
+        if len(tail) > len(want_l):
+            return False
+    return False
 
 
 def _location_hits(want: list[str]) -> list[tuple[dict, list[str]]]:
@@ -1408,7 +1421,8 @@ def _find_destination(ref: str) -> tuple[Optional[dict], Optional[str]]:
     hits = []
     for e in _search_all(q=want[-1]):
         full = _get(f"/entities/{e['id']}")
-        if (full.get("name") or "").lower() != want[-1].lower():
+        name_segs = [s.lower() for s in _path_segments(full.get("name") or "")]
+        if name_segs != [s.lower() for s in want[-len(name_segs):]]:
             continue
         nodes = _path_nodes(full["id"])
         if nodes is not None and _path_matches([n.get("name", "") for n in nodes], want):
