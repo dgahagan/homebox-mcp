@@ -103,6 +103,27 @@ def test_make_field_boolean_and_text():
     }
 
 
+def test_make_field_text_stringifies_non_string_values():
+    # the default write path hands every value to the "text" branch, so a
+    # number or bool must come out as a string, not as itself.
+    assert hb._make_field("calories", 53) == {
+        "name": "calories", "type": "text", "textValue": "53",
+    }
+    assert hb._make_field("weight", 2.5) == {
+        "name": "weight", "type": "text", "textValue": "2.5",
+    }
+    assert hb._make_field("frozen", True) == {
+        "name": "frozen", "type": "text", "textValue": "true",
+    }
+    assert hb._make_field("frozen", False) == {
+        "name": "frozen", "type": "text", "textValue": "false",
+    }
+    # an existing text value (e.g. the untouched value _preserve_item_body
+    # rebuilds a field from) is passed through unchanged, including None.
+    assert hb._make_field("note", "hi")["textValue"] == "hi"
+    assert hb._make_field("note", None)["textValue"] is None
+
+
 def test_field_value_reads_by_declared_type():
     assert hb._field_value({"type": "number", "numberValue": 3}) == 3
     assert hb._field_value({"type": "boolean", "booleanValue": False}) is False

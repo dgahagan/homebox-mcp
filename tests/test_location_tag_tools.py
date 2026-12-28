@@ -60,6 +60,18 @@ def test_set_location_edits_and_preserves(box):
     assert tote["entityType"] == LOCATION_TYPE
 
 
+def test_set_location_fields_default_to_text(box):
+    tote = box.add_location(
+        "Tote 1", fields=[{"name": "row", "type": "number", "numberValue": 3}])
+    out = hb.set_location("Tote 1", fields={"shelf": 2, "full": True})
+    assert out["fields"]["shelf"] == "2"
+    assert out["fields"]["full"] == "true"
+    # a field set_location didn't touch keeps its own declared type
+    assert out["fields"]["row"] == 3
+    by_name = {f["name"]: f for f in tote["fields"]}
+    assert by_name["shelf"] == {"name": "shelf", "type": "text", "textValue": "2"}
+
+
 def test_set_location_tags_remove_and_replace(box):
     box.add_location("Tote", tags=["bin", "fragile"])
     assert hb.set_location("Tote", tags=["BIN"], tags_mode="remove")["tags"] == [

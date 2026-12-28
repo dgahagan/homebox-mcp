@@ -12,6 +12,19 @@ versioning: [SemVer](https://semver.org/).
   file and uploading a copy. Opening the attachment in Homebox goes to the
   URL. A link can't be the primary image.
 
+### Changed
+- `create_item`, `set_item`, `set_location`, and `set_fields` now store
+  `fields` values as text by default (a number is stringified, e.g. `54.0`
+  becomes `"54.0"`; a boolean becomes `"true"`/`"false"`), instead of
+  picking the custom-field type from the value's JSON type. Homebox's web
+  UI only shows and edits a custom field's text value, so a field written
+  as a real number or boolean round-tripped through the API but showed
+  blank on the item page and couldn't be edited there. A field written
+  with a number/bool value now reads back as a string.
+  `set_fields(identifier, fields, typed=True)` keeps the old typed-by-JSON
+  behavior for anyone who wants a real number/boolean field (and accepts
+  it staying blank/uneditable in the web UI).
+
 ### Fixed
 - `get_attachment` returns a link attachment's `url`. It failed with
   "Homebox API error 302", because Homebox answers a link with a redirect.
