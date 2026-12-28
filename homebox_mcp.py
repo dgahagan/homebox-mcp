@@ -983,13 +983,24 @@ def _find_attachment(entity: dict, attachment_id: str) -> Optional[dict]:
     return None
 
 
+def _attachment_cache_dir() -> Path:
+    """Default download dir for attachments (override with
+    HOMEBOX_ATTACHMENT_DIR). Named after attachments, not photos: it holds
+    manuals and receipts from get_attachment as well as view_photos output."""
+    d = os.environ.get("HOMEBOX_ATTACHMENT_DIR", "").strip()
+    return (Path(d).expanduser() if d
+            else Path.home() / ".cache" / "homebox-mcp" / "attachments")
+
+
 @mcp.tool()
 @_tool_errors
-def get_attachment(identifier: str, attachment_id: str, save_to: str) -> dict:
+def get_attachment(identifier: str, attachment_id: str, save_to: Optional[str] = None) -> dict:
     """Download one attachment (see list_attachments for ids) to a local path,
     so its content — e.g. an attached manual or receipt — can be read.
     `save_to` is a directory (keeps a name based on the title) or a full file
-    path. A link attachment returns its `url` instead; nothing is saved."""
+    path; omitted = `<attachment cache>/<entity id>/<attachment id>_<title>`,
+    so equal titles never overwrite each other. A link attachment returns its
+    `url` instead; nothing is saved."""
     e = _resolve_any(identifier)
     if not e:
         raise ToolError(f"no item or location found matching '{identifier}'")
@@ -1002,18 +1013,93 @@ def get_attachment(identifier: str, attachment_id: str, save_to: str) -> dict:
         # a link attachment has no file: Homebox answers with a redirect to it
         return {"ok": True, "url": r.headers["location"]}
     r.raise_for_status()
-    dest = Path(save_to).expanduser()
+    if save_to is None:
+        # Default: per-entity dir under the attachment cache, keyed by
+        # attachment id so equal titles never overwrite each other. Created
+        # up front — on first use it doesn't exist yet, and the is_dir()
+        # check below would then write a file named after the directory.
+        dest = _attachment_cache_dir() / e["id"]
+        dest.mkdir(parents=True, exist_ok=True)
+    else:
+        dest = Path(save_to).expanduser()
     if dest.is_dir():
         title = a.get("title") or (a.get("document") or {}).get("title") or attachment_id
         safe = "".join(c if c.isalnum() or c in "-_. " else "-" for c in title)
         ext = mimetypes.guess_extension(
             (r.headers.get("content-type") or "").split(";")[0]) or ""
-        dest = dest / (safe if safe.lower().endswith(ext.lower()) or not ext
-                       else safe + ext)
+        name = safe if safe.lower().endswith(ext.lower()) or not ext else safe + ext
+        if save_to is None:
+            name = f"{attachment_id}_{name}"
+        dest = dest / name
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(r.content)
     return {"ok": True, "path": str(dest), "bytes": len(r.content),
             "mimeType": (r.headers.get("content-type") or "").split(";")[0]}
+
+
+_IMG_EXT = {"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif",
+            "image/webp": ".webp", "image/heic": ".heic", "image/heif": ".heif"}
+
+
+@mcp.tool()
+@_tool_errors
+def view_photos(identifier: str, save_to: Optional[str] = None) -> dict:
+    """Download all photo attachments of an item/location to local files and
+    return their paths — so the agent can actually SEE them (e.g. via vision)
+    before renaming or describing them. `save_to` is a directory; omitted = a
+    per-entity dir under the attachment cache. A photo that Homebox answers
+    with a redirect (a link) comes back as its `url` instead of a file; one
+    failed download is recorded under `errors` and does not abort the rest."""
+    e = _resolve_any(identifier)
+    if not e:
+        raise ToolError(f"no item or location found matching '{identifier}'")
+    base = Path(save_to).expanduser() if save_to else _attachment_cache_dir() / e["id"]
+    photos, errors = [], []
+    for a in e.get("attachments") or []:
+        ctype_hint = (a.get("mimeType") or "").lower()
+        if not (a.get("type") == "photo" or ctype_hint.startswith("image/")):
+            continue
+        aid = a.get("id")
+        try:
+            r = _client.get(f"/entities/{e['id']}/attachments/{aid}")
+            if a.get("mimeType") == "link/url" and r.is_redirect:
+                # a link attachment has no file: Homebox answers with a
+                # redirect to it — same as get_attachment. Checked before
+                # raise_for_status, which fails on the 302.
+                photos.append({"id": aid, "title": a.get("title"),
+                               "primary": bool(a.get("primary")),
+                               "mimeType": a.get("mimeType"),
+                               "url": r.headers["location"]})
+                continue
+            r.raise_for_status()
+            content_type = (r.headers.get("content-type") or "").split(";")[0]
+            ext = _IMG_EXT.get(content_type) or mimetypes.guess_extension(content_type) or ".bin"
+            dest = base / f"{aid}{ext}"
+            # HEIC/HEIF doesn't open in most vision tools — re-encode to JPEG.
+            if "heic" in content_type or "heif" in content_type:
+                try:
+                    _, content, new_type = _heic_to_jpeg(dest.name, r.content, content_type)
+                    dest = base / f"{aid}.jpg"
+                    content_type = new_type
+                except Exception as ex:  # keep the original if conversion fails
+                    errors.append(f"{aid}: HEIC conversion failed ({ex})")
+                    content = r.content
+            else:
+                content = r.content
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(content)
+            photos.append({
+                "id": aid,
+                "title": a.get("title"),
+                "primary": bool(a.get("primary")),
+                "mimeType": content_type,
+                "bytes": len(content),
+                "path": str(dest),
+            })
+        except (httpx.HTTPError, OSError) as ex:
+            errors.append(f"{aid}: download failed ({ex})")
+    return {"ok": True, "entity": e.get("name"), "count": len(photos),
+            "photos": photos, **({"errors": errors} if errors else {})}
 
 
 @mcp.tool(annotations=_IDEMPOTENT)

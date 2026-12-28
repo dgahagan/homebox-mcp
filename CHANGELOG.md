@@ -11,6 +11,16 @@ versioning: [SemVer](https://semver.org/).
   attachment, the way Homebox's "add link" does, instead of downloading the
   file and uploading a copy. Opening the attachment in Homebox goes to the
   URL. A link can't be the primary image.
+- `view_photos(identifier, save_to?)` tool: downloads **all photo attachments**
+  of an item/location to local files (HEIC/HEIF re-encoded to JPEG) and returns
+  their paths — so the agent can actually see them (e.g. via a vision model)
+  before renaming or describing them. A photo that Homebox answers with a
+  redirect (a link) comes back as its `url`; one failed download is recorded
+  under `errors` and does not abort the rest.
+- `get_attachment`'s `save_to` is now optional; omitted = a per-entity cache
+  dir (`~/.cache/homebox-mcp/attachments/<entity id>/<attachment id>_<title>`,
+  override with `HOMEBOX_ATTACHMENT_DIR`), so equal titles never overwrite
+  each other. The default dir is created on first use.
 
 ### Fixed
 - `get_attachment` returns a link attachment's `url`. It failed with
